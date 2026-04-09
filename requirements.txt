@@ -1,2 +1,9 @@
 gradio
 requests
+transformers
+torch
+accelerate
+sentencepiece
+wikipedia-api
+youtube-transcript-api
+pandas
