@@ -50,7 +50,7 @@ class BasicAgent:
         }
 
         try:
-            response = requests.post(self.url, headers=headersrs, json=data)
+            response = requests.post(self.url, headers=headers, json=data)
             result = response.json()
             return result["choices"][0]["message"]["content"].strip()
         except Exception as e:
