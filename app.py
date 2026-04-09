@@ -19,7 +19,7 @@ class BasicAgent:
         self.url="https://openrouter.ai/api/v1/chat/completions"
 
         #default model
-        self.model="mistralai/mistral-7b-instruct"
+        self.model="meta-llama/llama-3-8b-instruct"
 
         self.system_prompt="""
         Expect multiple choice questions along with some disussion type
@@ -52,20 +52,20 @@ class BasicAgent:
 
         try:
             response = requests.post(self.url, headers=headers, json=data)
-            print("HTTP STATUS CODE:", response.status_code)
-            print("RAW RESPONSE TEXT:", response.text)
+            #print("HTTP STATUS CODE:", response.status_code)
+            #print("RAW RESPONSE TEXT:", response.text)
 
-            return response.text
-            #result = response.json()
-            #print("FULL RESPONSE:", result)
+            #return response.text
+            result = response.json()
+            print("FULL RESPONSE:", result)
 
-            #try:
-             #   return result["choices"][0].get("message", {}).get("content") \
-              #  or result["choices"][0].get("text", "")
+            try:
+                return result["choices"][0].get("message", {}).get("content") \
+                or result["choices"][0].get("text", "")
             
-            #except Exception:
-             #   print("API ERROR:", result)
-              #  return "API Error"
+            except Exception:
+                print("API ERROR:", result)
+                return "API Error"
             
         except Exception as e:
             print("FULL ERROR:", e)
