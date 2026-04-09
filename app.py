@@ -54,8 +54,9 @@ class BasicAgent:
             result = response.json()
             return result["choices"][0]["message"]["content"].strip()
         except Exception as e:
-            print(f"OpenRouter call failed: {e}")
-            return f"Resuled in Error"
+            print("FULL ERROR:",e)
+            print("RAW RESPONSE:", response.text if 'response' in locals() else "no response")
+            return str(e)
             
 
         
