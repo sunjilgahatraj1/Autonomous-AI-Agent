@@ -46,18 +46,26 @@ class BasicAgent:
                 {"role":"system","content": self.system_prompt},
                 {"role":"user","content":question}
             ],
-            "temperature":0.0 
+            "temperature":0.0,
+            "max_tokens":20
         }
 
         try:
             response = requests.post(self.url, headers=headers, json=data)
             result = response.json()
-            return result["choices"][0]["message"]["content"].strip()
-        except Exception as e:
-            print("FULL ERROR:",e)
-            print("RAW RESPONSE:", response.text if 'response' in locals() else "no response")
-            return str(e)
+            print("FULL RESPONSE:", result)
+
+            try:
+                return result["choices"][0].get("message", {}).get("content") \
+                or result["choices"][0].get("text", "")
             
+            except Exception:
+                print("API ERROR:", result)
+                return "API Error"
+            
+        except Exception as e:
+            print("FULL ERROR:", e)
+            return str(e)
 
         
 
