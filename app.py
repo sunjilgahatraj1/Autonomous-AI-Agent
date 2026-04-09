@@ -32,7 +32,7 @@ class BasicAgent:
         input_text = f"{self.system_prompt}\nQ: {question}\nA:"
         output = self.pipeline(input_text, max_length=50)
         answer = output[0]['generated_text'].split("\n")[0].strip()
-         return answer
+        return answer
 
 def run_and_submit_all( profile: gr.OAuthProfile | None):
     """
