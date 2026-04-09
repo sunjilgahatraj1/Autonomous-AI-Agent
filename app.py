@@ -3,6 +3,7 @@ import gradio as gr
 import requests
 import inspect
 import pandas as pd
+from transformers import AutoModelForSeq2SeqLM, AutoTokenizer, pipeline
 
 # (Keep Constants as is)
 # --- Constants ---
@@ -12,80 +13,26 @@ DEFAULT_API_URL = "https://agents-course-unit4-scoring.hf.space"
 # ----- THIS IS WERE YOU CAN BUILD WHAT YOU WANT ------
 class BasicAgent:
     def __init__(self):
-        self.api_key=os.getenv("OPENROUTER_API_KEY")
-        if not self.api_key:
-            raise ValueError("Missing API KEY")
+        self.model_name = "google/flan-t5-small"
+        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+        self.model = AutoModelForSeq2SeqLM.from_pretrained(self.model_name)
+        self.pipeline = pipeline(
+            "text2text-generation", model=self.model, tokenizer=self.tokenizer, device=-1  # CPU device
+        )
 
-        self.url="https://openrouter.ai/api/v1/chat/completions"
-
-        #default model
-        self.model="meta-llama/llama-3-8b-instruct"
-
-        self.system_prompt="""
+        self.system_prompt = """
         You are a precise AI assistant taking a formal assessment.
         Answer questions with the **shortest correct answer only**.
         Do NOT add explanations, commentary, or hedging.
         Respond only with the answer.
-
-        Rules:
-        - Numbers: 15
-        - Strings: london (lowercase, no articles)
-        - Lists: car,truck,motorcycle (no brackets)
-
-        Sample Q&A:
-        Q: How many studio albums does X have?
-        A: 3
-
-        Q: Species of birds seen in a video?
-        A: 3
-        
-        Q: what is the capital of Canada?
-        A: toronto
         """
         
-    def __call__(self, question: str) -> str:
-        print(f"Using Openrouter to answer question: {question}")
-
-        headers={
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json"
-        }
-
-        data={
-            "model": self.model,
-            "messages": [
-                {"role":"system","content": self.system_prompt},
-                {"role":"user","content":question}
-            ],
-            "temperature":0.0,
-            "max_tokens":20
-        }
-
-        try:
-            response = requests.post(self.url, headers=headers, json=data)
-            response.raise_for_status()
-            #print("HTTP STATUS CODE:", response.status_code)
-            #print("RAW RESPONSE TEXT:", response.text)
-
-            #return response.text
-            result = response.json()
-            print("FULL RESPONSE:", result)
-
-            try:
-                answer= result["choices"][0].get("message", {}).get("content") \
-                        or result["choices"][0].get("text", "")
-                answer = answer.split("\n")[0].strip()
-                return answer
-            
-            except Exception:
-                print("API ERROR:", result)
-                return "API Error"
-            
-        except Exception as e:
-            print("OpenRouter call failed:", e)
-            return str(e)
-
         
+    def __call__(self, question: str) -> str:
+        input_text = f"{self.system_prompt}\nQ: {question}\nA:"
+        output = self.pipeline(input_text, max_length=50)
+        answer = output[0]['generated_text'].split("\n")[0].strip()
+         return answer
 
 def run_and_submit_all( profile: gr.OAuthProfile | None):
     """
