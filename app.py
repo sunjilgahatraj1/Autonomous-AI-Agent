@@ -12,12 +12,53 @@ DEFAULT_API_URL = "https://agents-course-unit4-scoring.hf.space"
 # ----- THIS IS WERE YOU CAN BUILD WHAT YOU WANT ------
 class BasicAgent:
     def __init__(self):
-        print("BasicAgent initialized.")
+        self.api_key=os.getenv("OPENROUTER_API_KEY")
+        if not self.api_key:
+            raise ValueError("Missing API KEY")
+
+        self.url="https://openrouter.ai/api/v1/chat/completions"
+
+        #default model
+        self.model="mistralai/mistral-7b-instruct"
+
+        self.syste_prompt="""
+        Expect multiple choice questions along with some disussion type
+        Keep response precise
+        Keep response short
+
+        Here are some sample question and answers:
+        Answer to question 'A paper about AI regulation that was originally submitted to arXiv.org in June 2022 shows a figure with three axes, where each axis has a label word at both ends. Which of these words is used to describe a type of society in a Physics and Society article submitted to arXiv.org on August 11, 2016?' is 'egalitarian'
+        Answer to question 'In the video https://www.youtube.com/watch?v=L1vXCYZAYYM, what is the highest number of bird species to be on camera simultaneously?' is '3'
+        Anwer to question 'What animals that were mentioned in both Ilias Lagkouvardos's and Olga Tapia's papers on the alvei species of the genus named for Copenhagen outside the bibliographies were also present in the 2021 article cited on the alvei species' Wikipedia page about a multicenter, randomized, double-blind study?' is 'mice'
+        """
+        
     def __call__(self, question: str) -> str:
-        print(f"Agent received question (first 50 chars): {question[:50]}...")
-        fixed_answer = "This is a default answer."
-        print(f"Agent returning fixed answer: {fixed_answer}")
-        return fixed_answer
+        print(f"Using Openrouter to answer question: {question}")
+
+        headers={
+            "Authorization": f"Bearer {self.api_key}",
+            "content-Type": "application/json"
+        }
+
+        data={
+            "model": self.model,
+            "messages": [
+                {"role":"system","content": self.system_prompt},
+                {"role":"user","content":question}
+            ],
+            "temperature":0.0 
+        }
+
+        try:
+            response=request.post(self.url, headers=headrs, json=data)
+            result=response.json()
+            return result["choices"][0]["message"]["content"].strip()
+        except Exception as e:
+            print(f"OpenRouter call failed: {e}")
+            return f"Resuled in Error"
+            
+
+        
 
 def run_and_submit_all( profile: gr.OAuthProfile | None):
     """
