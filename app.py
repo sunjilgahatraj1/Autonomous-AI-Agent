@@ -52,16 +52,20 @@ class BasicAgent:
 
         try:
             response = requests.post(self.url, headers=headers, json=data)
-            result = response.json()
-            print("FULL RESPONSE:", result)
+            print("HTTP STATUS CODE:", response.status_code)
+            print("RAW RESPONSE TEXT:", response.text)
 
-            try:
-                return result["choices"][0].get("message", {}).get("content") \
-                or result["choices"][0].get("text", "")
+            return response.text
+            #result = response.json()
+            #print("FULL RESPONSE:", result)
+
+            #try:
+             #   return result["choices"][0].get("message", {}).get("content") \
+              #  or result["choices"][0].get("text", "")
             
-            except Exception:
-                print("API ERROR:", result)
-                return "API Error"
+            #except Exception:
+             #   print("API ERROR:", result)
+              #  return "API Error"
             
         except Exception as e:
             print("FULL ERROR:", e)
