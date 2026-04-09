@@ -21,7 +21,7 @@ class BasicAgent:
         #default model
         self.model="mistralai/mistral-7b-instruct"
 
-        self.syste_prompt="""
+        self.system_prompt="""
         Expect multiple choice questions along with some disussion type
         Keep response precise
         Keep response short
@@ -37,7 +37,7 @@ class BasicAgent:
 
         headers={
             "Authorization": f"Bearer {self.api_key}",
-            "content-Type": "application/json"
+            "Content-Type": "application/json"
         }
 
         data={
@@ -50,8 +50,8 @@ class BasicAgent:
         }
 
         try:
-            response=request.post(self.url, headers=headrs, json=data)
-            result=response.json()
+            response = requests.post(self.url, headers=headersrs, json=data)
+            result = response.json()
             return result["choices"][0]["message"]["content"].strip()
         except Exception as e:
             print(f"OpenRouter call failed: {e}")
