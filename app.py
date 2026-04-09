@@ -22,14 +22,25 @@ class BasicAgent:
         self.model="meta-llama/llama-3-8b-instruct"
 
         self.system_prompt="""
-        Expect multiple choice questions along with some disussion type
-        Keep response precise
-        Keep response short
+        You are a precise AI assistant taking a formal assessment.
+        Answer questions with the **shortest correct answer only**.
+        Do NOT add explanations, commentary, or hedging.
+        Respond only with the answer.
 
-        Here are some sample question and answers:
-        Answer to question 'A paper about AI regulation that was originally submitted to arXiv.org in June 2022 shows a figure with three axes, where each axis has a label word at both ends. Which of these words is used to describe a type of society in a Physics and Society article submitted to arXiv.org on August 11, 2016?' is 'egalitarian'
-        Answer to question 'In the video https://www.youtube.com/watch?v=L1vXCYZAYYM, what is the highest number of bird species to be on camera simultaneously?' is '3'
-        Anwer to question 'What animals that were mentioned in both Ilias Lagkouvardos's and Olga Tapia's papers on the alvei species of the genus named for Copenhagen outside the bibliographies were also present in the 2021 article cited on the alvei species' Wikipedia page about a multicenter, randomized, double-blind study?' is 'mice'
+        Rules:
+        - Numbers: 15
+        - Strings: london (lowercase, no articles)
+        - Lists: car,truck,motorcycle (no brackets)
+
+        Sample Q&A:
+        Q: How many studio albums does X have?
+        A: 3
+
+        Q: Species of birds seen in a video?
+        A: 3
+        
+        Q: what is the capital of Canada?
+        A: toronto
         """
         
     def __call__(self, question: str) -> str:
@@ -52,6 +63,7 @@ class BasicAgent:
 
         try:
             response = requests.post(self.url, headers=headers, json=data)
+            response.raise_for_status()
             #print("HTTP STATUS CODE:", response.status_code)
             #print("RAW RESPONSE TEXT:", response.text)
 
@@ -60,15 +72,17 @@ class BasicAgent:
             print("FULL RESPONSE:", result)
 
             try:
-                return result["choices"][0].get("message", {}).get("content") \
-                or result["choices"][0].get("text", "")
+                answer= result["choices"][0].get("message", {}).get("content") \
+                        or result["choices"][0].get("text", "")
+                answer = answer.split("\n")[0].strip()
+                return answer
             
             except Exception:
                 print("API ERROR:", result)
                 return "API Error"
             
         except Exception as e:
-            print("FULL ERROR:", e)
+            print("OpenRouter call failed:", e)
             return str(e)
 
         
