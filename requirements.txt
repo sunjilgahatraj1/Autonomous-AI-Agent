@@ -8,3 +8,4 @@ pandas
 openai
 duckduckgo_search
 youtube_transcript_api
+wikipedia
