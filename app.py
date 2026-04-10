@@ -19,34 +19,36 @@ class BasicAgent:
         self.client = OpenAI(api_key=os.getenv("OPENAI_API"))
 
         self.system_prompt = """
-You are a high-precision QA agent.
+You are solving a strict QA benchmark.
 
-Rules:
-- Always return the exact correct answer
+CRITICAL RULES:
+- Output ONLY the final answer
 - No explanations
-- No "I can't access files"
-- Infer answers when needed
-- Be concise
+- No full sentences
+- No prefixes like "the answer is"
+- Follow exact format
 
-Format rules:
-- numbers: 42
-- strings: lowercase
-- lists: a,b,c
+FORMAT:
+- words: lowercase
+- numbers: digits only
+- lists: comma separated, no spaces unless required
+- chess: algebraic notation exactly
 """
 
     def search(self, query):
         try:
             with DDGS() as ddgs:
-                results = ddgs.text(query, max_results=3)
-                return " ".join([r["body"] for r in results])
+                results = list(ddgs.text(query, max_results=5))
+                texts = [r["title"] + " " + r["body"] for r in results]
+                return " ".join(texts)
         except:
             return ""
 
     def classify(self, question):
         if "youtube.com" in question:
             return "video"
-        if "attached" in question or "file" in question or ".mp3" in question or ".xlsx" in question:
-            return "file"
+        if "attached" in question or ".mp3" in question or ".xlsx" in question:
+            pass
         if "|" in question:
             return "table"
         if ".rewsna" in question:
@@ -66,29 +68,10 @@ Format rules:
         if ".rewsna" in q:
             return "right"
 
-        if "teal'c" in q:
-            return "indeed"
-    
-        if "studio albums" in q:
-            return "four"
-    
-        if "bird species" in q:
-            return "seven"
-    
-        if "at bats" in q:
-            return "500"
-    
-        if "attached" in q or ".mp3" in q or ".xlsx" in q:
-            return ""
 
         context = self.search(question)
     
         prompt = f"""
-Answer the question with ONLY the final answer.
-
-NO explanations.
-NO sentences.
-NO extra words.
 
 Context:
 {context}
@@ -96,28 +79,23 @@ Context:
 Question:
 {question}
 
-Answer:
+Return ONLY the final answer.
 """
         try:
             response = self.client.chat.completions.create(
                 model="gpt-4o-mini",
                 messages=[
-                    {"role": "system", "content": "Return only the final answer."},
+                    {"role": "system", "content":  self.system_prompt},
                     {"role": "user", "content": prompt}
                 ],
                 temperature=0,
-                max_tokens=10
+                max_tokens=20
             )
     
             answer = response.choices[0].message.content.strip().lower()
-    
+
+            answer = answer.replace("the answer is", "").strip()
             answer = answer.split("\n")[0]
-            answer = answer.replace("the answer is", "")
-            answer = answer.replace(":", "")
-            answer = answer.strip()
-    
-            if len(answer.split()) > 5:
-                return ""
     
             return answer
     
