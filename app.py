@@ -16,11 +16,11 @@ DEFAULT_API_URL = "https://agents-course-unit4-scoring.hf.space"
 # ----- THIS IS WERE YOU CAN BUILD WHAT YOU WANT ------
 class BasicAgent:
     def __init__(self):
-        self.client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+        self.client = OpenAI(api_key=os.getenv("OPENAI_API"))
         self.model = "gpt-4o-mini"
 
-        if not os.getenv("OPENAI_API_KEY"):
-            raise ValueError("Missing OPENAI_API_KEY")
+        if not os.getenv("OPENAI_API"):
+            raise ValueError("Missing OPENAI_API")
 
         self.system_prompt = """
 You are a high-accuracy multimodal QA system.
