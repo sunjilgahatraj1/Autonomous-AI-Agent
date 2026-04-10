@@ -9,3 +9,8 @@ openai
 duckduckgo_search
 youtube_transcript_api
 wikipedia
+openpyxl
+pypdf
+beautifulsoup4
+lxml
+numpy
