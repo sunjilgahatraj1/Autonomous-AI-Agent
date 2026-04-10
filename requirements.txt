@@ -16,3 +16,4 @@ lxml
 numpy
 smolagents
 litellm
+ddgs
