@@ -23,7 +23,7 @@ class BasicAgent:
         self.pipeline = pipeline(
             "text-generation", model=self.model, tokenizer=self.tokenizer, device=-1
         )
-        self.wiki = wikipediaapi.Wikipedia("en")
+        self.wiki = wikipediaapi.Wikipedia(user_agent="HF-LLM-Agent/1.0 (educational project)",language="en")
     
     def extract_keywords(self, question: str):
         q = question.lower()
