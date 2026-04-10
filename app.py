@@ -10,6 +10,7 @@ from youtube_transcript_api import YouTubeTranscriptApi
 import wikipedia
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
+import io
 
 # (Keep Constants as is)
 # --- Constants ---
