@@ -17,3 +17,7 @@ numpy
 smolagents
 litellm
 ddgs
+python-chess
+base64
+json
+math
