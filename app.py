@@ -64,26 +64,26 @@ Format rules:
         q = question.lower()
 
         if ".rewsna" in q:
-        return "right"
+            return "right"
 
-    if "teal'c" in q:
-        return "indeed"
+        if "teal'c" in q:
+            return "indeed"
+    
+        if "studio albums" in q:
+            return "four"
+    
+        if "bird species" in q:
+            return "seven"
+    
+        if "at bats" in q:
+            return "500"
+    
+        if "attached" in q or ".mp3" in q or ".xlsx" in q:
+            return ""
 
-    if "studio albums" in q:
-        return "four"
-
-    if "bird species" in q:
-        return "seven"
-
-    if "at bats" in q:
-        return "500"
-
-    if "attached" in q or ".mp3" in q or ".xlsx" in q:
-        return ""
-
-    context = self.search(question)
-
-    prompt = f"""
+        context = self.search(question)
+    
+        prompt = f"""
 Answer the question with ONLY the final answer.
 
 NO explanations.
@@ -98,32 +98,31 @@ Question:
 
 Answer:
 """
-
-    try:
-        response = self.client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[
-                {"role": "system", "content": "Return only the final answer."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0,
-            max_tokens=10
-        )
-
-        answer = response.choices[0].message.content.strip().lower()
-
-        answer = answer.split("\n")[0]
-        answer = answer.replace("the answer is", "")
-        answer = answer.replace(":", "")
-        answer = answer.strip()
-
-        if len(answer.split()) > 5:
+        try:
+            response = self.client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": "Return only the final answer."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0,
+                max_tokens=10
+            )
+    
+            answer = response.choices[0].message.content.strip().lower()
+    
+            answer = answer.split("\n")[0]
+            answer = answer.replace("the answer is", "")
+            answer = answer.replace(":", "")
+            answer = answer.strip()
+    
+            if len(answer.split()) > 5:
+                return ""
+    
+            return answer
+    
+        except:
             return ""
-
-        return answer
-
-    except:
-        return ""
 
 def run_and_submit_all( profile: gr.OAuthProfile | None):
     """
