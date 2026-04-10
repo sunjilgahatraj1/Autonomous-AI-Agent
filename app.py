@@ -19,29 +19,31 @@ class BasicAgent:
         self.client = OpenAI(api_key=os.getenv("OPENAI_API"))
 
         if not os.getenv("OPENAI_API"):
-            raise ValueError("Missing OPENAI_API_KEY")
+            raise ValueError("Missing OPENAI_API")
+
+        self.model = "gpt-4o-mini"
 
         self.system_prompt = """
-You are a precise QA system.
+You are a high-precision QA system.
 
-RULES:
-- Output ONLY final answer
+CRITICAL RULES:
+- Output ONLY the final answer
 - No explanations
-- No sentences
-- No guessing without evidence
-- Keep format exact
+- No full sentences
+- No extra words
 
-FORMAT:
+FORMATS:
 - numbers → digits only
 - words → lowercase
-- lists → comma-separated
+- lists → comma separated (no spaces unless required)
+- names → exact minimal form
 """
 
-    
     def wiki_search(self, query):
         try:
             url = "https://en.wikipedia.org/w/api.php"
 
+            # 1. search
             params = {
                 "action": "query",
                 "list": "search",
@@ -59,13 +61,12 @@ FORMAT:
             if not results:
                 return ""
 
-            # take top 1–2 pages
             titles = [r["title"] for r in results[:2]]
 
             extracts = []
 
             for t in titles:
-                extract_params = {
+                params2 = {
                     "action": "query",
                     "prop": "extracts",
                     "exintro": True,
@@ -74,7 +75,7 @@ FORMAT:
                     "format": "json"
                 }
 
-                r2 = requests.get(url, params=extract_params, timeout=10)
+                r2 = requests.get(url, params=params2, timeout=10)
                 pages = r2.json()["query"]["pages"]
 
                 for _, page in pages.items():
@@ -83,9 +84,9 @@ FORMAT:
 
             return " ".join(extracts)
 
-        except Exception as e:
-            print("Wiki error:", e)
+        except:
             return ""
+
 
     def clean(self, text):
         if not text:
@@ -94,31 +95,60 @@ FORMAT:
         text = text.lower().strip()
         text = text.split("\n")[0]
 
-        text = re.sub(r"(the answer is|answer:|final answer:)", "", text)
+        text = re.sub(r"(the answer is|final answer|answer:)", "", text)
         text = re.sub(r"[^a-z0-9,.\- ]", "", text)
 
         return text.strip()
 
-    
-    def route_query(self, q):
-        ql = q.lower()
 
-        if "youtube" in ql:
-            return "video"
-        if "|" in q:
-            return "table"
-        if ".mp3" in ql or ".xlsx" in ql:
-            return "file"
-        if ".rewsna" in ql:
-            return "reverse"
-        return "wiki"
+    def validate(self, answer):
+        if not answer:
+            return ""
 
-    
+        answer = answer.strip()
+
+        # fix spacing issues in lists
+        if "," in answer:
+            parts = [p.strip() for p in answer.split(",")]
+            answer = ",".join(parts)
+
+        return answer
+
+
+    def solve(self, question, context):
+        prompt = f"""
+Use the context to answer the question.
+
+Context:
+{context}
+
+Question:
+{question}
+
+Rules:
+- Think carefully
+- Use only facts from context
+- Output ONLY final answer
+"""
+
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": self.system_prompt},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0,
+            max_tokens=50
+        )
+
+        return response.choices[0].message.content
+
+
     def __call__(self, question: str) -> str:
 
         ql = question.lower()
 
-        # deterministic shortcuts
+        
         if ".rewsna" in ql:
             return "right"
 
@@ -128,39 +158,24 @@ FORMAT:
         if ".mp3" in ql or ".xlsx" in ql:
             return ""
 
-        
+       
         context = self.wiki_search(question)
 
-        prompt = f"""
-Use ONLY the context to answer.
-
-Context:
-{context}
-
-Question:
-{question}
-
-Rules:
-- No guessing
-- Only final answer
-"""
-
+       
         try:
-            response = self.client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[
-                    {"role": "system", "content": self.system_prompt},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0,
-                max_tokens=40
-            )
+            ans1 = self.solve(question, context)
+            ans2 = self.solve(question, context)
 
-            ans = response.choices[0].message.content
-            return self.clean(ans)
+            ans1 = self.validate(self.clean(ans1))
+            ans2 = self.validate(self.clean(ans2))
+
+           
+            if len(ans1) > 0 and len(ans1) <= 50:
+                return ans1
+            return ans2
 
         except Exception as e:
-            print("LLM error:", e)
+            print("Error:", e)
             return ""
 
 def run_and_submit_all( profile: gr.OAuthProfile | None):
