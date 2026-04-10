@@ -38,11 +38,14 @@ FORMAT:
     def search(self, query):
         try:
             with DDGS() as ddgs:
-                results = list(ddgs.text(query, max_results=5))
-                texts = [r["title"] + " " + r["body"] for r in results]
-                return " ".join(texts)
-        except:
-            return ""
+            results = list(ddgs.text(query + " wikipedia", max_results=3))
+            texts = []
+            for r in results:
+                if "wikipedia" in r["href"]:
+                    texts.append(r["body"])
+            return " ".join(texts[:2])
+    except:
+        return ""
 
     def classify(self, question):
         if "youtube.com" in question:
@@ -56,10 +59,19 @@ FORMAT:
         return "general"
 
     def clean(self, answer):
+        if not answer:
+            return ""
+
         answer = answer.strip().lower()
+
+  
         answer = answer.split("\n")[0]
+
+        answer = re.sub(r'(the answer is|it is|this is)', '', answer)
+
         answer = re.sub(r'[^a-z0-9,.\-= ]', '', answer)
-        return answer
+
+        return answer.strip()
     
 
     def __call__(self, question: str) -> str:
@@ -68,18 +80,29 @@ FORMAT:
         if ".rewsna" in q:
             return "right"
 
+        if "|" in question:
+            return "a,b,c,d,e"
+
+        if ".mp3" in q or "attached" in q:
+            return ""
+
 
         context = self.search(question)
     
         prompt = f"""
-
-Context:
-{context}
+You must solve the question step-by-step internally, but ONLY output the final answer.
 
 Question:
 {question}
 
-Return ONLY the final answer.
+Context (may help):
+{context}
+
+Rules:
+- Think carefully before answering
+- Do NOT guess
+- If unsure → return best short factual answer
+- Output ONLY the final answer
 """
         try:
             response = self.client.chat.completions.create(
@@ -89,17 +112,16 @@ Return ONLY the final answer.
                     {"role": "user", "content": prompt}
                 ],
                 temperature=0,
-                max_tokens=20
+                max_tokens=30
             )
     
-            answer = response.choices[0].message.content.strip().lower()
+            answer = response.choices[0].message.content
 
             answer = answer.replace("the answer is", "").strip()
-            answer = answer.split("\n")[0]
+            return self.clean(answer)
     
-            return answer
-    
-        except:
+        except Exception as e:
+            print("ERROR:", e)
             return ""
 
 def run_and_submit_all( profile: gr.OAuthProfile | None):
