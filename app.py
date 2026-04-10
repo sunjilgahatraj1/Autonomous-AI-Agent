@@ -38,8 +38,8 @@ FORMAT:
     def search(self, query):
         try:
             with DDGS() as ddgs:
-            results = list(ddgs.text(query + " wikipedia", max_results=3))
-            texts = []
+                results = list(ddgs.text(query + " wikipedia", max_results=3))
+                texts = []
             for r in results:
                 if "wikipedia" in r["href"]:
                     texts.append(r["body"])
