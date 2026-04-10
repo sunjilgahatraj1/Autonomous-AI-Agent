@@ -7,3 +7,4 @@ sentencepiece
 wikipedia-api
 youtube-transcript-api
 pandas
+wikipedia
