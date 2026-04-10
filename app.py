@@ -24,7 +24,15 @@ DEFAULT_API_URL = "https://agents-course-unit4-scoring.hf.space"
 
 @tool
 def wiki(query: str) -> str:
-    """Wikipedia lookup (primary factual source)."""
+    """
+    Wikipedia lookup for factual questions.
+
+    Args:
+        query: The search query used to find a Wikipedia page.
+
+    Returns:
+        Extracted page content from Wikipedia.
+    """
     try:
         wikipedia.set_lang("en")
         title = wikipedia.search(query)[0]
@@ -35,7 +43,15 @@ def wiki(query: str) -> str:
 
 @tool
 def web(url: str) -> str:
-    """Clean webpage reader."""
+    """
+    Extract readable text from a webpage.
+
+    Args:
+        url: Full URL of the webpage.
+
+    Returns:
+        Cleaned page text.
+    """
     try:
         html = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"}).text
         soup = BeautifulSoup(html, "html.parser")
@@ -50,7 +66,15 @@ def web(url: str) -> str:
 
 @tool
 def file_reader(path: str) -> str:
-    """Read CSV/XLSX files."""
+    """
+    Read CSV or Excel file.
+
+    Args:
+        path: Local file path (.csv or .xlsx).
+
+    Returns:
+        File contents as string.
+    """
     try:
         if path.endswith(".csv"):
             return pd.read_csv(path).to_string()
@@ -63,7 +87,15 @@ def file_reader(path: str) -> str:
 
 @tool
 def pdf_reader(url: str) -> str:
-    """Extract PDF text."""
+    """
+    Extract text from a PDF file.
+
+    Args:
+        url: Direct URL to a PDF file.
+
+    Returns:
+        Extracted text from PDF.
+    """
     try:
         r = requests.get(url, timeout=15)
         reader = PdfReader(io.BytesIO(r.content))
@@ -74,7 +106,15 @@ def pdf_reader(url: str) -> str:
 
 @tool
 def youtube_transcript(video_id: str) -> str:
-    """Get YouTube transcript."""
+    """
+    Get transcript of a YouTube video.
+
+    Args:
+        video_id: YouTube video ID (not full URL).
+
+    Returns:
+        Transcript text.
+    """
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
         t = YouTubeTranscriptApi.get_transcript(video_id)
