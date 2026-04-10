@@ -6,7 +6,7 @@ import pandas as pd
 import re
 from openai import OpenAI
 from openai import OpenAI
-from duckduckgo_search import duckduckgo
+from duckduckgo_search import DDGS
 
 # (Keep Constants as is)
 # --- Constants ---
@@ -36,7 +36,7 @@ Format rules:
 
     def search(self, query):
         try:
-            with duckduckgo() as ddgs:
+            with DDGS() as ddgs:
                 results = ddgs.text(query, max_results=3)
                 return " ".join([r["body"] for r in results])
         except:
