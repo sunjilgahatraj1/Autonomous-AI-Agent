@@ -201,7 +201,7 @@ def image_to_text(path_or_url: str) -> str:
     """
     try:
         from openai import OpenAI
-        client = OpenAI()
+        client = OpenAI(api_key=os.getenv("OPENAI_API"))
 
         if path_or_url.startswith("http"):
             content = [
@@ -257,9 +257,17 @@ NEVER guess. If you cannot find the answer after exhausting tools, say "I don't 
 
 class BasicAgent:
     def __init__(self):
+        def __init__(self):
+        api_key = os.getenv("OPENAI_API")
+        if not api_key:
+            raise EnvironmentError(
+                "OPENAI_API is not set. Add it to your Space secrets."
+            )
+        self.api_key = api_key
         self.model = LiteLLMModel(
-            model_id="gpt-4o",       # gpt-4o-mini is too weak for GAIA
-            temperature=0.0
+            model_id="openai/gpt-4o",
+            temperature=0.0,
+            api_key=api_key,
         )
 
     def __call__(self, question: str, task_id: str = "") -> str:
