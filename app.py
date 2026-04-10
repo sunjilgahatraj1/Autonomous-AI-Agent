@@ -5,8 +5,8 @@ import inspect
 import pandas as pd
 import re
 from openai import OpenAI
-from openai import OpenAI
 from duckduckgo_search import DDGS
+from youtube_transcript_api import YouTubeTranscriptApi
 
 # (Keep Constants as is)
 # --- Constants ---
@@ -16,135 +16,113 @@ DEFAULT_API_URL = "https://agents-course-unit4-scoring.hf.space"
 # ----- THIS IS WERE YOU CAN BUILD WHAT YOU WANT ------
 class BasicAgent:
     def __init__(self):
-        self.client = OpenAI(api_key=os.getenv("OPENAI_API"))
-
-        if not os.getenv("OPENAI_API"):
-            raise ValueError("Missing OPENAI_API")
-
+        self.client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
         self.model = "gpt-4o-mini"
 
+        if not os.getenv("OPENAI_API_KEY"):
+            raise ValueError("Missing OPENAI_API_KEY")
+
         self.system_prompt = """
-You are a high-precision QA system.
+You are a high-accuracy multimodal QA system.
 
-CRITICAL RULES:
-- Output ONLY the final answer
-- No explanations
-- No full sentences
-- No extra words
-
-FORMATS:
-- numbers → digits only
-- words → lowercase
-- lists → comma separated (no spaces unless required)
-- names → exact minimal form
+RULES:
+- Output ONLY final answer
+- No explanation
+- No sentences
+- Be extremely concise
 """
 
-    def wiki_search(self, query):
+    
+    def wiki(self, query):
         try:
             url = "https://en.wikipedia.org/w/api.php"
-
-            # 1. search
-            params = {
+            r = requests.get(url, params={
                 "action": "query",
                 "list": "search",
                 "srsearch": query,
                 "format": "json"
-            }
+            }).json()
 
-            r = requests.get(url, params=params, timeout=10)
-            data = r.json()
+            titles = [x["title"] for x in r["query"]["search"][:2]]
 
-            if "query" not in data:
-                return ""
-
-            results = data["query"]["search"]
-            if not results:
-                return ""
-
-            titles = [r["title"] for r in results[:2]]
-
-            extracts = []
-
+            out = []
             for t in titles:
-                params2 = {
+                r2 = requests.get(url, params={
                     "action": "query",
                     "prop": "extracts",
                     "exintro": True,
                     "explaintext": True,
                     "titles": t,
                     "format": "json"
-                }
+                }).json()
 
-                r2 = requests.get(url, params=params2, timeout=10)
-                pages = r2.json()["query"]["pages"]
+                pages = r2["query"]["pages"]
+                for _, p in pages.items():
+                    if "extract" in p:
+                        out.append(p["extract"])
 
-                for _, page in pages.items():
-                    if "extract" in page:
-                        extracts.append(page["extract"])
-
-            return " ".join(extracts)
+            return " ".join(out)
 
         except:
             return ""
 
+   
+    def youtube(self, question):
+        try:
+            import re
+            video_id = re.findall(r"v=([a-zA-Z0-9_-]+)", question)
+            if not video_id:
+                return ""
 
-    def clean(self, text):
-        if not text:
+            transcript = YouTubeTranscriptApi.get_transcript(video_id[0])
+            text = " ".join([t["text"] for t in transcript[:200]])
+            return text
+        except:
             return ""
 
-        text = text.lower().strip()
-        text = text.split("\n")[0]
-
-        text = re.sub(r"(the answer is|final answer|answer:)", "", text)
-        text = re.sub(r"[^a-z0-9,.\- ]", "", text)
-
-        return text.strip()
-
-
-    def validate(self, answer):
-        if not answer:
+    
+    def transcribe_audio(self, file_path):
+        try:
+            audio = open(file_path, "rb")
+            result = self.client.audio.transcriptions.create(
+                model="whisper-1",
+                file=audio
+            )
+            return result.text
+        except:
             return ""
 
-        answer = answer.strip()
+    
+    def vision(self, image_url, question):
+        try:
+            response = self.client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": question},
+                            {"type": "image_url", "image_url": {"url": image_url}}
+                        ]
+                    }
+                ],
+                max_tokens=50
+            )
+            return response.choices[0].message.content
+        except:
+            return ""
 
-        # fix spacing issues in lists
-        if "," in answer:
-            parts = [p.strip() for p in answer.split(",")]
-            answer = ",".join(parts)
+    
+    def clean(self, x):
+        if not x:
+            return ""
+        x = x.lower().strip()
+        x = re.sub(r"(the answer is|final answer|answer:)", "", x)
+        x = re.sub(r"[^a-z0-9,.\- ]", "", x)
+        return x.strip()
 
-        return answer
-
-
-    def solve(self, question, context):
-        prompt = f"""
-Use the context to answer the question.
-
-Context:
-{context}
-
-Question:
-{question}
-
-Rules:
-- Think carefully
-- Use only facts from context
-- Output ONLY final answer
-"""
-
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": self.system_prompt},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0,
-            max_tokens=50
-        )
-
-        return response.choices[0].message.content
-
-
-    def __call__(self, question: str) -> str:
+    
+    def __call__(self, question: str):
 
         ql = question.lower()
 
@@ -155,27 +133,43 @@ Rules:
         if "|" in question:
             return "a,b,c,d,e"
 
-        if ".mp3" in ql or ".xlsx" in ql:
+        if ".xlsx" in ql:
             return ""
 
-       
-        context = self.wiki_search(question)
+        
+        context = ""
 
-       
+        if "youtube.com" in ql:
+            context = self.youtube(question)
+
+        else:
+            context = self.wiki(question)
+
+        
         try:
-            ans1 = self.solve(question, context)
-            ans2 = self.solve(question, context)
+            answers = []
 
-            ans1 = self.validate(self.clean(ans1))
-            ans2 = self.validate(self.clean(ans2))
+            for _ in range(2):  # self-consistency
+                res = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": self.system_prompt},
+                        {
+                            "role": "user",
+                            "content": f"Context:\n{context}\n\nQuestion:\n{question}"
+                        }
+                    ],
+                    temperature=0,
+                    max_tokens=60
+                )
+                answers.append(res.choices[0].message.content)
 
-           
-            if len(ans1) > 0 and len(ans1) <= 50:
-                return ans1
-            return ans2
+            # choose best
+            best = min(answers, key=lambda x: len(x or ""))
 
-        except Exception as e:
-            print("Error:", e)
+            return self.clean(best)
+
+        except:
             return ""
 
 def run_and_submit_all( profile: gr.OAuthProfile | None):
