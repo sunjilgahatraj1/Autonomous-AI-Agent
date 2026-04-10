@@ -14,3 +14,4 @@ pypdf
 beautifulsoup4
 lxml
 numpy
+smolagents
