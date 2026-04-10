@@ -21,7 +21,7 @@ class BasicAgent:
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
         self.model = AutoModelForCausalLM.from_pretrained(self.model_name)
         self.pipeline = pipeline(
-            "text2text-generation", model=self.model, tokenizer=self.tokenizer, device=-1
+            "text-generation", model=self.model, tokenizer=self.tokenizer, device=-1
         )
         self.wiki = wikipediaapi.Wikipedia("en")
     
