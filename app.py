@@ -21,19 +21,22 @@ import base64
 # --- Constants ---
 DEFAULT_API_URL = "https://agents-course-unit4-scoring.hf.space"
 
-def _get_api_key() -> str:
-    key = os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_API")
-    if not key:
-        raise EnvironmentError("Set OPENAI_API_KEY in your Space secrets.")
-    return key
+def _key() -> str:
+    k = os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_API")
+    if not k:
+        raise EnvironmentError("Set OPENAI_API_KEY in Space secrets.")
+    return k
+
+def _oai() -> OpenAI:
+    return OpenAI(api_key=_key())
+
 
 
 
 def fetch_task_file(task_id: str) -> str:
-    """Download attachment for a task. Returns local path or empty string."""
+    """Download attachment. Returns local path or ''."""
     try:
-        url = f"{DEFAULT_API_URL}/files/{task_id}"
-        r = requests.get(url, timeout=30)
+        r = requests.get(f"{DEFAULT_API_URL}/files/{task_id}", timeout=30)
         if r.status_code == 404:
             return ""
         r.raise_for_status()
@@ -43,49 +46,226 @@ def fetch_task_file(task_id: str) -> str:
         path = f"/tmp/{fname}"
         with open(path, "wb") as f:
             f.write(r.content)
-        print(f"[file] downloaded → {path} ({len(r.content)} bytes)")
+        print(f"[file] → {path} ({len(r.content)} B)")
         return path
     except Exception as e:
-        print(f"[file] download failed: {e}")
+        print(f"[file] failed: {e}")
         return ""
 
 
-def read_file_content(path: str) -> str:
-    """Read any supported file type into a string."""
+def _ext(path: str) -> str:
+    return path.rsplit(".", 1)[-1].lower() if "." in path else ""
+
+
+def prepare_file_context(path: str) -> dict:
+    """
+    Returns a dict with keys:
+      type: 'image' | 'audio' | 'code' | 'data' | 'text' | ''
+      content: string content (transcript / file text / code)
+      path: original path
+    """
     if not path:
-        return ""
-    try:
-        if path.endswith(".csv"):
-            return pd.read_csv(path).to_string(index=False)[:8000]
-        if path.endswith((".xlsx", ".xls")):
-            return pd.read_excel(path).to_string(index=False)[:8000]
-        if path.endswith(".pdf"):
-            reader = PdfReader(path)
-            return "\n".join(p.extract_text() or "" for p in reader.pages)[:8000]
-        if path.endswith(".json"):
-            with open(path) as f:
-                return json.dumps(json.load(f), indent=2)[:8000]
-        if path.endswith((".mp3", ".wav", ".m4a", ".ogg", ".flac", ".webm")):
-            client = OpenAI(api_key=_get_api_key())
-            with open(path, "rb") as f:
-                return client.audio.transcriptions.create(model="whisper-1", file=f).text
-        if path.endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")):
-            return ""   # handled separately via image_to_text
-        with open(path, "r", errors="replace") as f:
-            return f.read()[:8000]
-    except Exception as e:
-        return f"File read error: {e}"
+        return {"type": "", "content": "", "path": ""}
+    ext = _ext(path)
 
+    if ext in ("png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff"):
+        return {"type": "image", "content": "", "path": path}
+
+    if ext in ("mp3", "wav", "m4a", "ogg", "flac", "webm", "aac"):
+        try:
+            with open(path, "rb") as f:
+                transcript = _oai().audio.transcriptions.create(model="whisper-1", file=f).text
+            return {"type": "audio", "content": transcript, "path": path}
+        except Exception as e:
+            return {"type": "audio", "content": f"Transcription error: {e}", "path": path}
+
+    if ext == "py":
+        with open(path, "r", errors="replace") as f:
+            return {"type": "code", "content": f.read(), "path": path}
+
+    if ext == "csv":
+        try:
+            return {"type": "data", "content": pd.read_csv(path).to_string(index=False)[:6000], "path": path}
+        except Exception as e:
+            return {"type": "data", "content": str(e), "path": path}
+
+    if ext in ("xlsx", "xls"):
+        try:
+            # Read ALL sheets
+            xf = pd.ExcelFile(path)
+            parts = []
+            for sheet in xf.sheet_names:
+                df = xf.parse(sheet)
+                parts.append(f"=== Sheet: {sheet} ===\n{df.to_string(index=False)}")
+            return {"type": "data", "content": "\n\n".join(parts)[:8000], "path": path}
+        except Exception as e:
+            return {"type": "data", "content": str(e), "path": path}
+
+    if ext == "pdf":
+        try:
+            reader = PdfReader(path)
+            text = "\n".join(p.extract_text() or "" for p in reader.pages)
+            return {"type": "text", "content": text[:8000], "path": path}
+        except Exception as e:
+            return {"type": "text", "content": str(e), "path": path}
+
+    if ext == "json":
+        try:
+            with open(path) as f:
+                return {"type": "text", "content": json.dumps(json.load(f), indent=2)[:6000], "path": path}
+        except Exception as e:
+            return {"type": "text", "content": str(e), "path": path}
+
+
+    try:
+        with open(path, "r", errors="replace") as f:
+            return {"type": "text", "content": f.read()[:6000], "path": path}
+    except Exception as e:
+        return {"type": "text", "content": str(e), "path": path}
+
+
+
+
+def resolve_with_gpt4o(question: str, file_ctx: dict) -> str | None:
+    """
+    For tasks involving images, audio, code execution, or data files,
+    call GPT-4o directly with full context and return the answer.
+    Returns None if this function doesn't apply.
+    """
+    ftype = file_ctx.get("type", "")
+    content = file_ctx.get("content", "")
+    path = file_ctx.get("path", "")
+
+    system = (
+        "You are a precise answer extractor for the GAIA benchmark. "
+        "Return ONLY the final answer — no explanation, no preamble. "
+        "Numbers: digits only unless units asked. Lists: comma-separated. "
+        "No trailing punctuation."
+    )
+
+
+    if ftype == "image":
+        try:
+            with open(path, "rb") as f:
+                b64 = base64.b64encode(f.read()).decode()
+            ext = _ext(path)
+            mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+                    "gif": "image/gif", "webp": "image/webp"}.get(ext, "image/png")
+            resp = _oai().chat.completions.create(
+                model="gpt-4o",
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": [
+                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                        {"type": "text", "text": question}
+                    ]}
+                ],
+                max_tokens=500,
+                temperature=0,
+            )
+            return resp.choices[0].message.content.strip()
+        except Exception as e:
+            print(f"[gpt4o image] {e}")
+            return None
+
+
+    if ftype == "audio":
+        try:
+            resp = _oai().chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": (
+                        f"Audio transcript:\n{content}\n\nQuestion: {question}"
+                    )}
+                ],
+                max_tokens=300,
+                temperature=0,
+            )
+            return resp.choices[0].message.content.strip()
+        except Exception as e:
+            print(f"[gpt4o audio] {e}")
+            return None
+
+
+    if ftype == "code":
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".py", mode="w", delete=False) as tmp:
+                tmp.write(content)
+                tmp_path = tmp.name
+            result = subprocess.run(
+                ["python3", tmp_path],
+                capture_output=True, text=True, timeout=30
+            )
+            output = (result.stdout + result.stderr).strip()
+            print(f"[code exec] output: {output[:300]}")
+            
+            resp = _oai().chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": (
+                        f"The Python code produced this output:\n{output}\n\n"
+                        f"Question: {question}\n"
+                        "Return only the final answer."
+                    )}
+                ],
+                max_tokens=100,
+                temperature=0,
+            )
+            return resp.choices[0].message.content.strip()
+        except Exception as e:
+            print(f"[code exec] {e}")
+            return None
+
+    if ftype == "data":
+        try:
+            resp = _oai().chat.completions.create(
+                model="gpt-4o",
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": (
+                        f"Data file contents:\n{content}\n\nQuestion: {question}"
+                    )}
+                ],
+                max_tokens=300,
+                temperature=0,
+            )
+            return resp.choices[0].message.content.strip()
+        except Exception as e:
+            print(f"[gpt4o data] {e}")
+            return None
+
+
+    if ftype == "text" and content:
+        try:
+            resp = _oai().chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": (
+                        f"Document content:\n{content}\n\nQuestion: {question}"
+                    )}
+                ],
+                max_tokens=300,
+                temperature=0,
+            )
+            return resp.choices[0].message.content.strip()
+        except Exception as e:
+            print(f"[gpt4o text] {e}")
+            return None
+
+    return None  
 
 
 
 @tool
 def wiki(query: str) -> str:
-    """Search Wikipedia. Use for factual/encyclopedic questions.
+    """Search Wikipedia for factual information.
     Args:
         query: search term
     Returns:
-        Article text (up to 5000 chars)
+        Article text (up to 4000 chars)
     """
     try:
         wikipedia.set_lang("en")
@@ -96,7 +276,7 @@ def wiki(query: str) -> str:
             page = wikipedia.page(results[0], auto_suggest=False)
         except wikipedia.DisambiguationError as e:
             page = wikipedia.page(e.options[0], auto_suggest=False)
-        return page.content[:5000]
+        return page.content[:4000]
     except Exception as e:
         return f"Wiki error: {e}"
 
@@ -107,45 +287,45 @@ def web(url: str) -> str:
     Args:
         url: full https:// URL
     Returns:
-        Page text (up to 5000 chars)
+        Page text (up to 4000 chars)
     """
     try:
-        headers = {"User-Agent": "Mozilla/5.0"}
-        r = requests.get(url, timeout=15, headers=headers)
+        r = requests.get(url, timeout=15,
+                         headers={"User-Agent": "Mozilla/5.0"})
         r.raise_for_status()
         soup = BeautifulSoup(r.text, "html.parser")
         for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
             tag.decompose()
         text = re.sub(r" {2,}", " ", soup.get_text(" ", strip=True))
-        return text[:5000]
+        return text[:4000]
     except Exception as e:
         return f"Web error: {e}"
 
 
 @tool
 def pdf_from_url(url: str) -> str:
-    """Extract text from a PDF URL.
+    """Extract text from a PDF at a URL.
     Args:
         url: direct PDF URL
     Returns:
-        Extracted text (up to 8000 chars)
+        Text (up to 6000 chars)
     """
     try:
         r = requests.get(url, timeout=20)
         r.raise_for_status()
         reader = PdfReader(io.BytesIO(r.content))
-        return "\n".join(p.extract_text() or "" for p in reader.pages)[:8000]
+        return "\n".join(p.extract_text() or "" for p in reader.pages)[:6000]
     except Exception as e:
         return f"PDF error: {e}"
 
 
 @tool
 def youtube_transcript(video_id: str) -> str:
-    """Get YouTube video transcript.
+    """Get transcript of a YouTube video.
     Args:
-        video_id: the ID after ?v= in the URL (e.g. 'dQw4w9WgXcQ')
+        video_id: just the ID, e.g. 'L1vXCYZAYYM' (NOT the full URL)
     Returns:
-        Transcript text
+        Full transcript
     """
     try:
         try:
@@ -160,20 +340,19 @@ def youtube_transcript(video_id: str) -> str:
 @tool
 def image_to_text(path_or_url: str) -> str:
     """Extract all information from an image using GPT-4o vision.
-    Use for images, charts, chess boards, screenshots with text.
     Args:
-        path_or_url: local file path or https:// URL
+        path_or_url: local path or https:// URL
     Returns:
-        Full description with all extracted text and data
+        All text, tables, chess positions, numbers found in the image
     """
     try:
-        client = OpenAI(api_key=os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_API"))
+        client = _oai()
         if path_or_url.startswith("http"):
             img = {"type": "image_url", "image_url": {"url": path_or_url}}
         else:
             with open(path_or_url, "rb") as f:
                 b64 = base64.b64encode(f.read()).decode()
-            ext = path_or_url.rsplit(".", 1)[-1].lower()
+            ext = _ext(path_or_url)
             mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
                     "gif": "image/gif", "webp": "image/webp"}.get(ext, "image/png")
             img = {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}
@@ -181,9 +360,10 @@ def image_to_text(path_or_url: str) -> str:
             model="gpt-4o",
             messages=[{"role": "user", "content": [
                 img,
-                {"type": "text", "text": "Extract ALL text, numbers, tables, chess positions verbatim. Be exhaustive."}
+                {"type": "text", "text":
+                    "Extract ALL text, numbers, tables, and chess piece positions verbatim. Be exhaustive."}
             ]}],
-            max_tokens=1000
+            max_tokens=1000,
         )
         return resp.choices[0].message.content
     except Exception as e:
@@ -192,11 +372,11 @@ def image_to_text(path_or_url: str) -> str:
 
 @tool
 def run_python(code: str) -> str:
-    """Run Python for calculations, counting, string manipulation, data analysis.
+    """Execute Python code for calculations, counting, string ops, data analysis.
     Args:
         code: Python code. Use print() for output.
     Returns:
-        stdout output
+        stdout output or error
     """
     import sys
     import traceback as tb
@@ -228,24 +408,25 @@ def run_python(code: str) -> str:
 
 
 
-SYSTEM_PROMPT = """You are a GAIA benchmark solver. Return ONLY the final answer — no explanation.
+SYSTEM_PROMPT = """You solve GAIA benchmark questions. Return ONLY the final answer — nothing else.
 
-FORMAT:
+FORMAT RULES (auto-graded exact match):
 - Numbers: digits only, no commas, no units unless asked
-- Lists: comma-separated in requested order
-- Names: exact capitalisation from source
+- Lists: comma-separated in the order requested  
+- Names: exact capitalisation from the source
 - Yes/No: exactly "Yes" or "No"
-- No trailing punctuation
+- No trailing punctuation, no explanation
 
-TOOLS: wiki, web, pdf_from_url, youtube_transcript, image_to_text, run_python, DuckDuckGo
-- Factual → wiki first, then web/DuckDuckGo
-- Math/counting → run_python
-- YouTube URL → youtube_transcript(video_id only, not full URL)
-- PDF URL → pdf_from_url
-- Webpage → web(url)
-- Image → image_to_text(path)
+TOOLS:
+- wiki(query) — encyclopedic facts
+- web(url) — read a specific webpage
+- pdf_from_url(url) — read a PDF
+- youtube_transcript(video_id) — video_id is ONLY the ID after ?v= e.g. 'L1vXCYZAYYM'
+- image_to_text(path_or_url) — extract info from images
+- run_python(code) — calculations and counting
+- DuckDuckGo — web search
 
-Keep searches targeted. Return the answer as a plain string."""
+Always search before answering. Never say "I cannot" or "not available"."""
 
 
 
@@ -253,12 +434,26 @@ Keep searches targeted. Return the answer as a plain string."""
 class BasicAgent:
     def __init__(self):
         self.model = LiteLLMModel(
-            model_id="openai/gpt-4o-mini",  
+            model_id="openai/gpt-4o-mini",
             temperature=0.0,
-            api_key=_get_api_key(),
+            api_key=_key(),
         )
 
     def __call__(self, question: str, task_id: str = "", file_path: str = "") -> str:
+
+        # 1. Prepare file context
+        file_ctx = prepare_file_context(file_path)
+        print(f"[agent] file type={file_ctx['type']!r} path={file_path!r}")
+
+        
+        if file_ctx["type"]:
+            answer = resolve_with_gpt4o(question, file_ctx)
+            if answer:
+                answer = answer.strip().strip("`").strip()
+                print(f"[direct] task={task_id!r} → {answer!r}")
+                return answer
+
+        
         agent = CodeAgent(
             model=self.model,
             tools=[
@@ -270,7 +465,7 @@ class BasicAgent:
                 run_python,
                 image_to_text,
             ],
-            max_steps=8,   
+            max_steps=8,
             additional_authorized_imports=[
                 "re", "math", "json", "pandas",
                 "collections", "itertools", "statistics",
@@ -278,25 +473,8 @@ class BasicAgent:
             ]
         )
 
-        
-        file_context = ""
-        if file_path:
-            ext = file_path.rsplit(".", 1)[-1].lower() if "." in file_path else ""
-            if ext in ("png", "jpg", "jpeg", "gif", "webp", "bmp"):
-                file_context = f"\nThe task has an image attachment at: {file_path}\nUse image_to_text('{file_path}') to read it."
-            else:
-                content = read_file_content(file_path)
-                if content:
-                    file_context = f"\nFile attachment content:\n{content}"
-
-        prompt = f"""{SYSTEM_PROMPT}
-
-Question: {question}{file_context}
-
-Answer:"""
-
         try:
-            result = agent.run(prompt)
+            result = agent.run(f"{SYSTEM_PROMPT}\n\nQuestion: {question}\n\nAnswer:")
             answer = str(result).strip()
             answer = re.sub(r"^```[^\n]*\n?", "", answer)
             answer = re.sub(r"\n?```$", "", answer)
