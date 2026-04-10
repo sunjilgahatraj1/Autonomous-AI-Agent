@@ -257,7 +257,6 @@ NEVER guess. If you cannot find the answer after exhausting tools, say "I don't 
 
 class BasicAgent:
     def __init__(self):
-        def __init__(self):
         api_key = os.getenv("OPENAI_API")
         if not api_key:
             raise EnvironmentError(
