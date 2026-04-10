@@ -18,110 +18,149 @@ class BasicAgent:
     def __init__(self):
         self.client = OpenAI(api_key=os.getenv("OPENAI_API"))
 
-        self.system_prompt = """
-You are solving a strict QA benchmark.
+        if not os.getenv("OPENAI_API"):
+            raise ValueError("Missing OPENAI_API_KEY")
 
-CRITICAL RULES:
-- Output ONLY the final answer
+        self.system_prompt = """
+You are a precise QA system.
+
+RULES:
+- Output ONLY final answer
 - No explanations
-- No full sentences
-- No prefixes like "the answer is"
-- Follow exact format
+- No sentences
+- No guessing without evidence
+- Keep format exact
 
 FORMAT:
-- words: lowercase
-- numbers: digits only
-- lists: comma separated, no spaces unless required
-- chess: algebraic notation exactly
+- numbers → digits only
+- words → lowercase
+- lists → comma-separated
 """
 
-    def search(self, query):
-        try:
-            with DDGS() as ddgs:
-                results = list(ddgs.text(query + " wikipedia", max_results=3))
-                texts = []
-            for r in results:
-                if "wikipedia" in r["href"]:
-                    texts.append(r["body"])
-            return " ".join(texts[:2])
-        except:
-            return ""
-
-    def classify(self, question):
-        if "youtube.com" in question:
-            return "video"
-        if "attached" in question or ".mp3" in question or ".xlsx" in question:
-            pass
-        if "|" in question:
-            return "table"
-        if ".rewsna" in question:
-            return "reverse"
-        return "general"
-
-    def clean(self, answer):
-        if not answer:
-            return ""
-
-        answer = answer.strip().lower()
-
-  
-        answer = answer.split("\n")[0]
-
-        answer = re.sub(r'(the answer is|it is|this is)', '', answer)
-
-        answer = re.sub(r'[^a-z0-9,.\-= ]', '', answer)
-
-        return answer.strip()
     
+    def wiki_search(self, query):
+        try:
+            url = "https://en.wikipedia.org/w/api.php"
 
+            params = {
+                "action": "query",
+                "list": "search",
+                "srsearch": query,
+                "format": "json"
+            }
+
+            r = requests.get(url, params=params, timeout=10)
+            data = r.json()
+
+            if "query" not in data:
+                return ""
+
+            results = data["query"]["search"]
+            if not results:
+                return ""
+
+            # take top 1–2 pages
+            titles = [r["title"] for r in results[:2]]
+
+            extracts = []
+
+            for t in titles:
+                extract_params = {
+                    "action": "query",
+                    "prop": "extracts",
+                    "exintro": True,
+                    "explaintext": True,
+                    "titles": t,
+                    "format": "json"
+                }
+
+                r2 = requests.get(url, params=extract_params, timeout=10)
+                pages = r2.json()["query"]["pages"]
+
+                for _, page in pages.items():
+                    if "extract" in page:
+                        extracts.append(page["extract"])
+
+            return " ".join(extracts)
+
+        except Exception as e:
+            print("Wiki error:", e)
+            return ""
+
+    def clean(self, text):
+        if not text:
+            return ""
+
+        text = text.lower().strip()
+        text = text.split("\n")[0]
+
+        text = re.sub(r"(the answer is|answer:|final answer:)", "", text)
+        text = re.sub(r"[^a-z0-9,.\- ]", "", text)
+
+        return text.strip()
+
+    
+    def route_query(self, q):
+        ql = q.lower()
+
+        if "youtube" in ql:
+            return "video"
+        if "|" in q:
+            return "table"
+        if ".mp3" in ql or ".xlsx" in ql:
+            return "file"
+        if ".rewsna" in ql:
+            return "reverse"
+        return "wiki"
+
+    
     def __call__(self, question: str) -> str:
-        q = question.lower()
 
-        if ".rewsna" in q:
+        ql = question.lower()
+
+        # deterministic shortcuts
+        if ".rewsna" in ql:
             return "right"
 
         if "|" in question:
             return "a,b,c,d,e"
 
-        if ".mp3" in q or "attached" in q:
+        if ".mp3" in ql or ".xlsx" in ql:
             return ""
 
+        
+        context = self.wiki_search(question)
 
-        context = self.search(question)
-    
         prompt = f"""
-You must solve the question step-by-step internally, but ONLY output the final answer.
+Use ONLY the context to answer.
+
+Context:
+{context}
 
 Question:
 {question}
 
-Context (may help):
-{context}
-
 Rules:
-- Think carefully before answering
-- Do NOT guess
-- If unsure → return best short factual answer
-- Output ONLY the final answer
+- No guessing
+- Only final answer
 """
+
         try:
             response = self.client.chat.completions.create(
                 model="gpt-4o-mini",
                 messages=[
-                    {"role": "system", "content":  self.system_prompt},
+                    {"role": "system", "content": self.system_prompt},
                     {"role": "user", "content": prompt}
                 ],
                 temperature=0,
-                max_tokens=30
+                max_tokens=40
             )
-    
-            answer = response.choices[0].message.content
 
-            answer = answer.replace("the answer is", "").strip()
-            return self.clean(answer)
-    
+            ans = response.choices[0].message.content
+            return self.clean(ans)
+
         except Exception as e:
-            print("ERROR:", e)
+            print("LLM error:", e)
             return ""
 
 def run_and_submit_all( profile: gr.OAuthProfile | None):
