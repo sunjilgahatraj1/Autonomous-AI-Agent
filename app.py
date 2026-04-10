@@ -44,8 +44,8 @@ FORMAT:
                 if "wikipedia" in r["href"]:
                     texts.append(r["body"])
             return " ".join(texts[:2])
-    except:
-        return ""
+        except:
+            return ""
 
     def classify(self, question):
         if "youtube.com" in question:
