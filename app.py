@@ -8,6 +8,7 @@ import wikipediaapi
 import wikipedia
 from youtube_transcript_api import YouTubeTranscriptApi
 import re
+from openai import OpenAI
 
 # (Keep Constants as is)
 # --- Constants ---
@@ -17,164 +18,34 @@ DEFAULT_API_URL = "https://agents-course-unit4-scoring.hf.space"
 # ----- THIS IS WERE YOU CAN BUILD WHAT YOU WANT ------
 class BasicAgent:
     def __init__(self):
-        self.model_name = "EleutherAI/gpt-neo-1.3B"
-        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
-        self.model = AutoModelForCausalLM.from_pretrained(self.model_name)
-        self.pipeline = pipeline(
-            "text-generation", model=self.model, tokenizer=self.tokenizer, device=-1
-        )
-        self.wiki = wikipediaapi.Wikipedia(user_agent="HF-LLM-Agent/1.0 (educational project)",language="en")
-    
-    def extract_keywords(self, question: str):
-        q = question.lower()
+        self.client = OpenAI(api_key=os.getenv("OPENAI_API"))
 
-        stopwords = [
-            "what","is","the","of","in","on","at","a","an",
-            "how","many","who","does","did","to","for","and",
-            "were","was","by","with","from","that","this"
-        ]
-
-        words = [w for w in re.findall(r"\w+", q) if w not in stopwords]
-
-        return " ".join(words[:6])
-        
-    def get_wikipedia_data(self, query):
-        try:
-            # Direct page
-            page = self.wiki.page(query)
-            if page.exists():
-                return page.text[:1200]
-
-            # Search fallback
-            results = wikipedia.search(query)
-
-            combined = ""
-            for title in results[:3]:
-                try:
-                    p = self.wiki.page(title)
-                    if p.exists():
-                        combined += p.text[:400] + "\n"
-                except:
-                    continue
-
-            return combined[:1200]
-
-        except:
-            return ""
-
-    def get_youtube_data(self, question):
-        try:
-            match = re.search(r"v=([a-zA-Z0-9_-]+)", question)
-            if not match:
-                return ""
-
-            video_id = match.group(1)
-            transcript = YouTubeTranscriptApi.get_transcript(video_id)
-            text = " ".join([t["text"] for t in transcript])
-
-            return text[:1200]
-        except:
-            return ""
-
-    def retrieve(self, question):
-        q = question.lower()
-
-        # YouTube
-        if "youtube.com" in q:
-            return self.get_youtube_data(question)
-
-        # Wikipedia
-        keywords = self.extract_keywords(question)
-
-        data = self.get_wikipedia_data(keywords)
-
-        if not data:
-            data = self.get_wikipedia_data(question)
-
-        return data
-
-    def validate(self, answer: str):
-        if not answer:
-            return "unknown"
-
-        answer = answer.strip().lower()
-
-        
-        bad_phrases = [
-            "i don't know",
-            "cannot",
-            "not sure",
-            "as an ai",
-            "i am unable"
-        ]
-
-        if any(b in answer for b in bad_phrases):
-            return "unknown"
-
-        
-        if len(answer) > 50:
-            return "unknown"
-
-        return answer
-
-
-    
-    def __call__(self, question: str) -> str:
-
-       
-        data = self.retrieve(question)
-
-        
-        if not data:
-            return "unknown"
-
-        
-        prompt = f"""
-You are a strict QA system.
-
-Answer ONLY using the DATA below.
-If the answer is not clearly found, return: unknown
+        self.system_prompt = """
+You are a precise exam assistant.
+Return ONLY the final answer.
 
 Rules:
 - No explanation
-- Short answer only
-- Format:
-  numbers: 15
-  text: london
-  list: a,b,c
-
-DATA:
-{data}
-
-QUESTION:
-{question}
-
-FINAL ANSWER:
+- Numbers only if asked
+- lowercase strings
 """
 
-        
-        answers = []
-        for _ in range(2):
-            output = self.pipeline(
-                prompt,
-                max_new_tokens=20,
-                do_sample=False,
-                temperature=0.0
+    def __call__(self, question: str) -> str:
+        try:
+            response = self.client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": self.system_prompt},
+                    {"role": "user", "content": question}
+                ],
+                temperature=0
             )
 
-            generated = output[0]["generated_text"]
-            ans = generated.split("FINAL ANSWER:")[-1].strip().split("\n")[0]
-            answers.append(ans)
+            return response.choices[0].message.content.strip()
 
-       
-        answers = [self.validate(a) for a in answers]
-
-        
-        for a in answers:
-            if a != "unknown":
-                return a
-
-        return "unknown"
+        except Exception as e:
+            return f"error: {e}"
+         
 
 def run_and_submit_all( profile: gr.OAuthProfile | None):
     """
